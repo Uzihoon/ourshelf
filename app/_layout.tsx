@@ -10,7 +10,7 @@ export default function RootLayout() {
   const segments = useSegments();
 
   useEffect(() => {
-    // 1. Check if the saved session is actually valid
+    // 1. Initial Session Check
     const checkSession = async () => {
       const { data } = await supabase.auth.getSession();
       setSession(data.session);
@@ -19,14 +19,9 @@ export default function RootLayout() {
 
     checkSession();
 
-    // 2. Listen for Auth Changes (Sign In / Sign Out)
+    // 2. Continuous Listener
     const { data: { subscription } } = supabase.auth.onAuthStateChange(async (_event, session) => {
       setSession(session);
-      
-      // If user is deleted from DB but app has session, this helps clear it
-      if (!session) {
-        await supabase.auth.signOut(); 
-      }
     });
 
     return () => subscription.unsubscribe();
@@ -35,20 +30,19 @@ export default function RootLayout() {
   useEffect(() => {
     if (!initialized) return;
 
-    // 3. PROTECT THE ROUTES
-    // Check where the user is trying to go
+    // 3. Navigation Logic
     const inAuthGroup = segments[0] === 'auth';
 
     if (session && inAuthGroup) {
-      // If logged in, don't let them stay on Login screen
+      // User is logged in, but on the login screen -> Send to Tabs
       router.replace('/(tabs)');
     } else if (!session && !inAuthGroup) {
-      // If NOT logged in, kick them out of the App
+      // User is logged out, but inside the app -> Kick to Login
+      // (The check !inAuthGroup prevents infinite loops on the login page)
       router.replace('/auth');
     }
   }, [session, initialized, segments]);
 
-  // Show a spinner while we check the initial session
   if (!initialized) {
     return (
       <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center' }}>

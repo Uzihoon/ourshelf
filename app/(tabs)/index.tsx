@@ -1,7 +1,8 @@
 import { BookStatus } from '@/lib/type';
+import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import React, { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, FlatList, Image, RefreshControl, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, Alert, FlatList, Image, RefreshControl, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { supabase } from '../../lib/supabase';
 
@@ -22,6 +23,10 @@ export default function HomeScreen() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [requestedBookIds, setRequestedBookIds] = useState<Set<string>>(new Set());
+
+  const [searchQuery, setSearchQuery] = useState('');
+  const [debouncedQuery, setDebouncedQuery] = useState('');
+
   const router = useRouter();
 
   const fetchBooks = useCallback(async () => {
@@ -68,6 +73,21 @@ export default function HomeScreen() {
     fetchBooks();
   }, []);
 
+  useEffect(() => {
+    const handler = setTimeout(() => {
+      setDebouncedQuery(searchQuery);
+    }, 300);
+
+    return () => {
+      clearTimeout(handler); // Cleanup if user types again before 300ms
+    };
+  }, [searchQuery]);
+
+  const filteredBooks = books.filter(book => 
+    book.title.toLowerCase().includes(debouncedQuery.toLowerCase()) ||
+    book.author.toLowerCase().includes(debouncedQuery.toLowerCase())
+  );
+
   // Handle Request (The Transaction)
   const handleRequest = async (book: BookWithOwner) => {
     const { data: { user } } = await supabase.auth.getUser();
@@ -104,13 +124,24 @@ export default function HomeScreen() {
     <SafeAreaView style={styles.container}>
       <View style={styles.header}>
         <Text style={styles.headerTitle}>Fresh Arrivals</Text>
+
+        <View style={styles.searchContainer}>
+        <Ionicons name="search" size={20} color="gray" style={{ marginRight: 8 }} />
+        <TextInput 
+          style={styles.searchInput}
+          placeholder="Search Title or Author..."
+          value={searchQuery}
+          onChangeText={setSearchQuery}
+          clearButtonMode="while-editing"
+        />
+      </View>
       </View>
 
       {loading ? (
         <ActivityIndicator size="large" color="#000" style={{ marginTop: 50 }} />
       ) : (
         <FlatList
-          data={books}
+          data={filteredBooks}
           keyExtractor={(item) => item.id}
           contentContainerStyle={styles.list}
           refreshControl={
@@ -168,7 +199,7 @@ const styles = StyleSheet.create({
   // Card Styles
   card: {
     flexDirection: 'row',
-    marginBottom: 24,
+    marginBottom: 12,
     backgroundColor: '#fff',
     // Shadow for depth
     shadowColor: '#000',
@@ -227,5 +258,19 @@ const styles = StyleSheet.create({
   },
   disabledButton: {
     backgroundColor: '#ccc'
-  }
+  },
+  searchContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#f5f5f5',
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    height: 40,
+    marginTop: 10,
+  },
+  searchInput: {
+    flex: 1,
+    height: '100%',
+    fontSize: 16,
+  },
 });

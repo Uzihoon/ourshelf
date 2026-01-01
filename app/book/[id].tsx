@@ -9,6 +9,8 @@ export default function BookDetailScreen() {
   const [book, setBook] = useState<any>(null);
   const [locations, setLocations] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [hasRequested, setHasRequested] = useState(false);
+
   const router = useRouter();
 
   const navigation = useNavigation();
@@ -18,6 +20,8 @@ export default function BookDetailScreen() {
   }, [id]);
 
   const fetchBookDetails = async () => {
+    const { data: { user } } = await supabase.auth.getUser();
+
     // 1. Fetch Book + Owner Profile
     // We explicitly ask for profiles(full_name) here
     const { data: bookData, error } = await supabase
@@ -40,6 +44,20 @@ export default function BookDetailScreen() {
       .from('locations')
       .select('*')
       .eq('user_id', bookData.owner_id);
+    
+    if (user) {
+      const { data: existingTx } = await supabase
+        .from('transactions')
+        .select('id')
+        .eq('book_id', id)
+        .eq('borrower_id', user.id)
+        .eq('status', 'pending')
+        .maybeSingle(); // Returns null if not found, instead of error
+
+      if (existingTx) {
+        setHasRequested(true);
+      }
+    }
     
     setLocations(locData || []);
     setLoading(false);
@@ -66,6 +84,13 @@ export default function BookDetailScreen() {
     else Alert.alert('Success', 'Request sent!', [{ text: 'OK', onPress: () => router.back() }]);
   };
 
+  const getHighResCover = (url: string) => {
+    if (!url) return '';
+    // Remove "zoom=1" and replace with "zoom=0" (High Res)
+    // Sometimes removing the zoom param entirely works better for strict "original" size
+    return url.replace('&zoom=1', '&zoom=1');
+  };
+
   if (loading) return <View style={styles.center}><ActivityIndicator color="#000"/></View>;
   if (!book) return <View style={styles.center}><Text>Book not found</Text></View>;
 
@@ -73,50 +98,47 @@ export default function BookDetailScreen() {
     <View style={styles.container}>
       <ScrollView contentContainerStyle={{ paddingBottom: 100 }}>
         {/* Cover Image */}
-        <Image source={{ uri: book.cover_url }} style={styles.cover} resizeMode="contain" />
+        <Image source={{ uri: getHighResCover(book.cover_url) }} style={styles.cover} resizeMode="contain" />
         
         <View style={styles.content}>
           <Text style={styles.title}>{book.title}</Text>
           <Text style={styles.author}>{book.author}</Text>
 
           {/* --- NEW: OWNER SECTION --- */}
+          <View style={{ paddingRight: 10 }}>
+
           <View style={styles.ownerContainer}>
             <Ionicons name="person-circle-outline" size={20} color="#555" />
             <Text style={styles.ownerText}>
               Listed by <Text style={{fontWeight: 'bold'}}>{book.profiles?.full_name || 'Library User'}</Text>
             </Text>
           </View>
+          <View style={styles.ownerContainer}>
+            <Ionicons name="location" size={20} color="#555" />
+            
+            {locations.length === 0 ? 
+            (
+              <Text style={styles.infoText}>Owner hasn't listed specific locations. Coordinate in chat.</Text>
+            ) : 
+              (
+              <Text style={styles.ownerText}>
+                <Text style={{fontWeight: 'bold'}}>{locations?.[0].name} - {locations?.[0].availability}</Text>
+              </Text>
+            )}
+          </View>
+          </View>
           
           <View style={styles.divider} />
           
           <Text style={styles.sectionHeader}>Description</Text>
           <Text style={styles.description}>{book.description || 'No description provided.'}</Text>
-
-          <View style={styles.divider} />
-
-          {/* PICKUP LOCATIONS (Kept as requested) */}
-          <Text style={styles.sectionHeader}>Pickup Locations & Times</Text>
-          {locations.length === 0 ? (
-            <Text style={styles.infoText}>Owner hasn't listed specific locations. Coordinate in chat.</Text>
-          ) : (
-            locations.map(loc => (
-              <View key={loc.id} style={styles.locCard}>
-                <View style={styles.locRow}>
-                  <Text style={styles.locName}>📍 {loc.name}</Text>
-                </View>
-                <View style={styles.locRow}>
-                  <Text style={styles.locTime}>🕒 {loc.availability}</Text>
-                </View>
-              </View>
-            ))
-          )}
         </View>
       </ScrollView>
 
       {/* Footer Button */}
       <View style={styles.footer}>
-        <TouchableOpacity style={styles.button} onPress={handleRequest}>
-          <Text style={styles.buttonText}>Request to Borrow</Text>
+        <TouchableOpacity style={[styles.button, hasRequested && styles.disabledText]} onPress={handleRequest} disabled={hasRequested}>
+          <Text style={styles.buttonText}>{hasRequested ? 'Request Pending' : 'Request to Borrow'}</Text>
         </TouchableOpacity>
       </View>
     </View>
@@ -134,7 +156,7 @@ const styles = StyleSheet.create({
   author: { fontSize: 18, color: 'gray', marginBottom: 12 },
   
   // Owner Section (New)
-  ownerContainer: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 10 },
+  ownerContainer: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 5 },
   ownerText: { fontSize: 15, color: '#333' },
 
   divider: { height: 1, backgroundColor: '#eee', marginVertical: 24 },
@@ -152,4 +174,5 @@ const styles = StyleSheet.create({
   footer: { position: 'absolute', bottom: 0, left: 0, right: 0, padding: 20, backgroundColor: '#fff', borderTopWidth: 1, borderColor: '#eee' },
   button: { backgroundColor: '#000', height: 50, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
   buttonText: { color: '#fff', fontWeight: 'bold', fontSize: 16 },
+  disabledText: { backgroundColor: '#888' },
 });

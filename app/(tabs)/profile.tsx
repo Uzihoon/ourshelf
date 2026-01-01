@@ -1,4 +1,4 @@
-import { BookStatus } from '@/lib/type';
+import { BookStatus, TransactionStatus } from '@/lib/type';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import React, { useCallback, useEffect, useState } from 'react';
@@ -7,6 +7,7 @@ import {
   AlertButton,
   Image,
   KeyboardAvoidingView,
+  Linking,
   Modal,
   Platform,
   RefreshControl,
@@ -19,6 +20,32 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { supabase } from '../../lib/supabase';
+
+// --- HELPER: Skeleton Loader Component ---
+const ProfileSkeleton = () => (
+  <SafeAreaView style={styles.container}>
+    <View style={styles.scrollContent}>
+      {/* Header Skeleton */}
+      <View style={styles.header}>
+        <View style={[styles.skeletonBox, { width: 80, height: 80, borderRadius: 40 }]} />
+        <View style={[styles.skeletonBox, { width: 150, height: 24, marginTop: 15 }]} />
+        <View style={[styles.skeletonBox, { width: 100, height: 16, marginTop: 8 }]} />
+      </View>
+
+      {/* Section 1 Skeleton */}
+      <View style={styles.section}>
+        <View style={[styles.skeletonBox, { width: 120, height: 20, marginBottom: 15 }]} />
+        <View style={[styles.skeletonBox, { width: '100%', height: 80 }]} />
+      </View>
+
+      {/* Section 2 Skeleton */}
+      <View style={styles.section}>
+        <View style={[styles.skeletonBox, { width: 100, height: 20, marginBottom: 15 }]} />
+        <View style={[styles.skeletonBox, { width: '100%', height: 80 }]} />
+      </View>
+    </View>
+  </SafeAreaView>
+);
 
 // --- HELPER: Day Selector (Reused) ---
 const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
@@ -44,6 +71,7 @@ export default function ProfileScreen() {
   const router = useRouter();
   
   // Data State
+  const [loading, setLoading] = useState(true);
   const [profile, setProfile] = useState<any>(null);
   const [myLocation, setMyLocation] = useState<any>(null);
   const [myBooks, setMyBooks] = useState<any[]>([]);
@@ -58,8 +86,11 @@ export default function ProfileScreen() {
   const [editDays, setEditDays] = useState<string[]>([]);
   const [editTime, setEditTime] = useState('');
   const [saving, setSaving] = useState(false);
+  const [editContact, setEditContact] = useState('');
 
   const fetchData = useCallback(async () => {
+    if (!refreshing) setLoading(true);
+
     const { data: { user } } = await supabase.auth.getUser();
     if (!user) return;
 
@@ -72,7 +103,18 @@ export default function ProfileScreen() {
     setMyLocation(locData);
 
     // 3. Fetch My Books
-    const { data: booksData } = await supabase.from('books').select('*').eq('owner_id', user.id).order('created_at', { ascending: false });
+    const { data: booksData, error: booksError } = await supabase
+      .from('books')
+      .select(`
+        *,
+        transactions (
+          status,
+          borrower:profiles!transactions_borrower_id_fkey ( full_name )
+        )
+      `)
+      .eq('owner_id', user.id)
+      .order('created_at', { ascending: false });
+    
     setMyBooks(booksData || []);
 
     // 4. Fetch Incoming Requests
@@ -91,15 +133,15 @@ export default function ProfileScreen() {
         start_date,
         book_id,
         books ( title, cover_url ),
-        owner:profiles!owner_id ( full_name ) 
+        owner:profiles!owner_id ( full_name, contact_info ) 
       `)
       .eq('borrower_id', user.id)
-      .neq('status', 'returned') // Hide history, show only current stuff
       .order('start_date', { ascending: false });
     
     setBorrowing(borrowData || []);
     
     setIncomingRequests(requestsData || []);
+    setLoading(false);
     setRefreshing(false);
   }, []);
 
@@ -120,6 +162,7 @@ export default function ProfileScreen() {
       setEditDays([]);
       setEditTime('');
     }
+    setEditContact(profile?.contact_info || ''); // Load current contact
     setIsEditing(true);
   };
 
@@ -137,7 +180,7 @@ export default function ProfileScreen() {
     // 1. Update Name in 'profiles' table
     const { error: pError } = await supabase
       .from('profiles')
-      .update({ full_name: editName }) // Send the new name
+      .update({ full_name: editName, contact_info: editContact }) // Send the new name
       .eq('id', user.id);
 
     // 2. Update Location in 'locations' table
@@ -158,7 +201,7 @@ export default function ProfileScreen() {
       
       // --- THE FIX: INSTANT UI UPDATE ---
       // Update local state immediately so you see the change
-      setProfile({ ...profile, full_name: editName });
+      setProfile({ ...profile, full_name: editName, contact_info: editContact });
       
       // Update location state immediately
       setMyLocation({ 
@@ -172,6 +215,33 @@ export default function ProfileScreen() {
     setSaving(false);
   };
 
+  const handleCancelRequest = (transactionId: string) => {
+    Alert.alert("Cancel Request", "Are you sure you want to cancel?", [
+      { text: "No", style: "cancel" },
+      { text: "Yes, Cancel", style: "destructive", onPress: async () => {
+          const { error } = await supabase.from('transactions').delete().eq('id', transactionId);
+          if (error) Alert.alert('Error', error.message);
+          else {
+            Alert.alert("Cancelled", "Request removed.");
+            fetchData(); // Refresh list
+          }
+      }}
+    ]);
+  };
+
+  const handleContactOwner = (contactInfo: string) => {
+    if (!contactInfo) {
+      Alert.alert("No Info", "The owner hasn't provided contact details.");
+      return;
+    }
+    
+    Alert.alert("Contact Owner", `Reach out via: ${contactInfo}`, [
+      { text: "Copy", onPress: () => Alert.alert("Copied", "Info copied to clipboard.") }, // simplified for MVP
+      { text: "Call/SMS", onPress: () => Linking.openURL(`sms:${contactInfo}`) },
+      { text: "Close", style: "cancel" }
+    ]);
+  };
+
   const handleApprove = async (transactionId: string, bookId: string) => {
     const { error: txError } = await supabase.from('transactions').update({ status: 'active', start_date: new Date() }).eq('id', transactionId);
     if (txError) { Alert.alert('Error', txError.message); return; }
@@ -182,6 +252,26 @@ export default function ProfileScreen() {
       Alert.alert('Success', 'Book lent!');
       fetchData();
     }
+  };
+
+  const handleReject = async (transactionId: string) => {
+    Alert.alert("Reject Request", "Are you sure you want to decline this request?", [
+      { text: "Cancel", style: "cancel" },
+      { text: "Reject", style: "destructive", onPress: async () => {
+          // We can either DELETE the row or set status to 'rejected'
+          // For MVP, 'rejected' is better so the borrower knows what happened.
+          const { error } = await supabase
+            .from('transactions')
+            .update({ status: 'rejected' })
+            .eq('id', transactionId);
+
+          if (error) Alert.alert('Error', error.message);
+          else {
+            // Remove from UI
+            setIncomingRequests(prev => prev.filter(req => req.id !== transactionId));
+          }
+      }}
+    ]);
   };
 
   const handleReturnBook = async (transactionId: string, bookId: string) => {
@@ -279,17 +369,38 @@ export default function ProfileScreen() {
     );
   };
 
-  const bookStatusLabel = (status: BookStatus) => {
+  const bookStatusLabel = (status: BookStatus, borrowerName?: string) => {
     switch(status) {
       case BookStatus.AVAILABLE:
         return 'Available'
       case BookStatus.UNAVAILABLE:
         return 'Unavilable';
       case BookStatus.BORROWED:
-        return 'Borrowed';
+        return `Borrowed - ${borrowerName}`;
       default:
         return 'N/A'
     }
+  }
+
+  const getStatusBadge = (status: TransactionStatus) => {
+    switch (status) {
+      case TransactionStatus.ACTIVE:
+        return { bg: '#e6fffa', text: '#00796b', label: 'Borrowing' };
+      case TransactionStatus.PENDING:
+        return { bg: '#fff8e1', text: '#f57f17', label: 'Waiting Approval' };
+      case TransactionStatus.RETURNED:
+        return { bg: '#f5f5f5', text: '#616161', label: 'Returned' };
+      case TransactionStatus.REJECTED:
+        return { bg: '#ffebee', text: '#c62828', label: 'Declined' };
+      case TransactionStatus.CANCELLED:
+        return { bg: '#eeeeee', text: '#9e9e9e', label: 'Cancelled' };
+      default:
+        return { bg: '#eee', text: '#000', label: status };
+    }
+  };
+
+  if (loading && !refreshing) {
+    return <ProfileSkeleton />;
   }
 
   return (
@@ -336,9 +447,23 @@ export default function ProfileScreen() {
                     <Text style={{fontWeight: 'bold'}}>{req.borrower?.full_name || 'User'}</Text> wants 
                     <Text style={{fontStyle: 'italic'}}> {req.books.title}</Text>
                   </Text>
-                  <TouchableOpacity style={styles.approveBtn} onPress={() => handleApprove(req.id, req.book_id)}>
-                    <Text style={styles.btnText}>Approve Request</Text>
+                  <View style={{ flexDirection: 'row', gap: 10, marginTop: 6 }}>
+                  {/* APPROVE BUTTON */}
+                  <TouchableOpacity 
+                    style={styles.approveBtn} 
+                    onPress={() => handleApprove(req.id, req.book_id)}
+                  >
+                    <Text style={styles.btnText}>Approve</Text>
                   </TouchableOpacity>
+
+                  {/* REJECT BUTTON */}
+                  <TouchableOpacity 
+                    style={styles.rejectBtn} 
+                    onPress={() => handleReject(req.id)}
+                  >
+                    <Text style={styles.btnText}>Decline</Text>
+                  </TouchableOpacity>
+                </View>
                 </View>
               </View>
             ))}
@@ -346,46 +471,74 @@ export default function ProfileScreen() {
         )}
 
         {/* BOOKS I AM BORROWING */}
-        {borrowing.length > 0 && (
-          <View style={styles.section}>
-            <Text style={styles.sectionTitle}>📖 Reading Now</Text>
-            {borrowing.map((tx) => (
-              <View key={tx.id} style={styles.borrowCard}>
-                <Image source={{ uri: tx.books.cover_url }} style={styles.smallCover} />
-                <View style={styles.borrowInfo}>
-                  <Text style={styles.bookTitle}>{tx.books.title}</Text>
-                  <Text style={styles.ownerText}>
-                    From: <Text style={{fontWeight: '600'}}>{tx.owner?.full_name || 'Unknown'}</Text>
-                  </Text>
+        <View style={styles.section}>
+          <Text style={styles.sectionTitle}>📖 Request History</Text>
+          
+          {borrowing.length === 0 ? (
+            <Text style={{ color: 'gray', fontStyle: 'italic' }}>No history yet.</Text>
+          ) : (
+            borrowing.map((tx) => {
+              const badge = getStatusBadge(tx.status); // Get color & label
+
+              return (
+                <View key={tx.id} style={styles.borrowCard}>
+                  {/* Book Cover */}
+                  <Image source={{ uri: tx.books.cover_url }} style={styles.smallCover} />
                   
-                  {/* Status Badge */}
-                  <View style={[
-                    styles.statusBadge, 
-                    tx.status === 'active' ? styles.statusActive : styles.statusPending
-                  ]}>
-                    <Text style={styles.statusText}>
-                      {tx.status === 'active' ? 'Borrowing' : 'Waiting for Approval'}
-                    </Text>
+                  {/* Info Column */}
+                  <View style={styles.borrowInfo}>
+                    <Text style={styles.bookTitle}>{tx.books.title}</Text>
+                    <Text style={styles.ownerText}>From: {tx.owner?.full_name}</Text>
+                    
+                    {/* DYNAMIC BADGE */}
+                    <View style={[styles.statusBadge, { backgroundColor: badge.bg }]}>
+                      <Text style={[styles.statusText, { color: badge.text }]}>
+                        {badge.label}
+                      </Text>
+                    </View>
+                  </View>
+
+                  {/* Actions Column (Only show buttons if relevant) */}
+                  <View style={{ gap: 8, alignItems: 'flex-end' }}>
+                    
+                    {/* CANCEL (Only if Pending) */}
+                    {tx.status === 'pending' && (
+                      <TouchableOpacity style={styles.cancelBtn} onPress={() => handleCancelRequest(tx.id)}>
+                        <Text style={styles.cancelText}>Cancel</Text>
+                      </TouchableOpacity>
+                    )}
+
+                    {/* RETURN & CONTACT (Only if Active) */}
+                    {tx.status === 'active' && (
+                      <View style={styles.actionRow}>
+                        {/* 1. Contact Button (Primary - Black) */}
+                        <TouchableOpacity 
+                          style={styles.chatBtn} 
+                          onPress={() => handleContactOwner(tx.owner?.contact_info)}
+                        >
+                          <Ionicons name="chatbubble-ellipses" size={16} color="#fff" />
+                          <Text style={styles.chatText}>Chat</Text>
+                        </TouchableOpacity>
+
+                        {/* 2. Return Button (Secondary - Gray) */}
+                        <TouchableOpacity 
+                          style={styles.returnBtn} 
+                          onPress={() => handleReturnBook(tx.id, tx.book_id)}
+                        >
+                          <Text style={styles.returnText}>Return</Text>
+                        </TouchableOpacity>
+                      </View>
+                    )}
                   </View>
                 </View>
-
-                {/* Return Button (Only if active) */}
-                {tx.status === 'active' && (
-                  <TouchableOpacity 
-                    style={styles.returnBtn}
-                    onPress={() => handleReturnBook(tx.id, tx.book_id)}
-                  >
-                    <Text style={styles.returnText}>Return</Text>
-                  </TouchableOpacity>
-                )}
-              </View>
-            ))}
-          </View>
-        )}
+              );
+            })
+          )}
+        </View>
 
         {/* MY SHELF */}
         <View style={styles.section}>
-          <Text style={styles.sectionTitle}>📚 My Shelf ({myBooks.length})</Text>
+          <Text style={styles.sectionTitle}>📚 My Shelf</Text>
           {myBooks.length === 0 ? (
             // --- EMPTY STATE ---
             <View style={styles.emptyState}>
@@ -399,32 +552,38 @@ export default function ProfileScreen() {
                 <Text style={styles.addBookText}>+ Add Your First Book</Text>
               </TouchableOpacity>
             </View>
-          ) : (myBooks.map((book) => (
-            <View key={book.id} style={styles.bookRow}>
-              <Image source={{ uri: book.cover_url }} style={styles.smallCover} />
-              <View style={styles.bookInfo}>
-                <Text style={styles.bookTitle} numberOfLines={1}>{book.title}</Text>
-                
-                {/* Status Indicator */}
-                <View style={[
-                    styles.statusBadge, 
-                    book.status === BookStatus.AVAILABLE ? styles.statusActive : styles.statusPending
-                  ]}>
-                  <Text style={styles.statusText}>
-                    {bookStatusLabel(book.status)}
-                  </Text>
-                </View>
-              </View>
+          ) : (myBooks.map((book) => {
+            // Helper: Find the active transaction to get the name
+            const activeTx = book.transactions?.find((t: any) => t.status === 'active');
+            const borrowerName = activeTx?.borrower?.full_name;
 
-              {/* Temporary disable manage book button */}
-              {/* <TouchableOpacity 
-                style={styles.optionsBtn} 
-                onPress={() => handleBookOptions(book)}
-              >
-                <Ionicons name="ellipsis-horizontal" size={20} color="#000" />
-              </TouchableOpacity> */}
-            </View>
-          )))}
+            return(
+              <View key={book.id} style={styles.bookRow}>
+                <Image source={{ uri: book.cover_url }} style={styles.smallCover} />
+                <View style={styles.bookInfo}>
+                  <Text style={styles.bookTitle} numberOfLines={1}>{book.title}</Text>
+                  
+                  {/* Status Indicator */}
+                  <View style={[
+                      styles.statusBadge, 
+                      book.status === BookStatus.AVAILABLE ? styles.statusActive : styles.statusPending
+                    ]}>
+                    <Text style={styles.statusText}>
+                      {bookStatusLabel(book.status, borrowerName)}
+                    </Text>
+                  </View>
+                </View>
+
+                {/* Temporary disable manage book button */}
+                {/* <TouchableOpacity 
+                  style={styles.optionsBtn} 
+                  onPress={() => handleBookOptions(book)}
+                >
+                  <Ionicons name="ellipsis-horizontal" size={20} color="#000" />
+                </TouchableOpacity> */}
+              </View>
+            )
+          }))}
         </View>
 
       </ScrollView>
@@ -443,6 +602,8 @@ export default function ProfileScreen() {
             <ScrollView contentContainerStyle={styles.form}>
               <Text style={styles.label}>Name</Text>
               <TextInput style={styles.input} value={editName} onChangeText={setEditName} />
+              <Text style={styles.label}>Contact Info (Phone / Kakao ID)</Text>
+              <TextInput style={styles.input} value={editContact} onChangeText={setEditContact} placeholder="e.g. 777 888 9999" />
 
               <Text style={styles.label}>Pickup Location</Text>
               <View style={styles.placesContainer}>
@@ -496,7 +657,8 @@ const styles = StyleSheet.create({
   requestCard: { flexDirection: 'row', backgroundColor: '#f9f9f9', padding: 10, borderRadius: 8, marginBottom: 10, borderWidth: 1, borderColor: '#eee' },
   reqText: { fontSize: 14, marginBottom: 10 },
   requestInfo: { flex: 1, marginLeft: 10, justifyContent: 'center' },
-  approveBtn: { backgroundColor: '#000', padding: 8, borderRadius: 4, alignItems: 'center' },
+  approveBtn: { backgroundColor: '#000', padding: 8, borderRadius: 4, alignItems: 'center', minWidth: 70 },
+  rejectBtn: { backgroundColor: '#ff415eff', padding: 8, borderRadius: 4, alignItems: 'center', minWidth: 70 },
   btnText: { color: '#fff', fontSize: 12, fontWeight: '600' },
 
   // Book Rows
@@ -536,10 +698,6 @@ const styles = StyleSheet.create({
   statusPending: { backgroundColor: '#fff5f5' }, // Light Red
   statusText: { fontSize: 10, fontWeight: 'bold', color: '#000' },
 
-  // Return Button
-  returnBtn: { paddingVertical: 6, paddingHorizontal: 12, backgroundColor: '#f0f0f0', borderRadius: 20 },
-  returnText: { fontSize: 12, fontWeight: '600' },
-
   optionsBtn: {
     padding: 10,
     marginLeft: 10,
@@ -575,5 +733,48 @@ const styles = StyleSheet.create({
     color: '#fff',
     fontWeight: 'bold',
     fontSize: 14,
+  },
+
+  // Skeleton Styles
+  skeletonBox: { backgroundColor: '#f0f0f0', borderRadius: 6 },
+  cancelBtn: { paddingVertical: 6, paddingHorizontal: 12, backgroundColor: '#ffebee', borderRadius: 20 },
+  cancelText: { fontSize: 12, fontWeight: '600', color: '#c62828' },
+  contactBtn: { padding: 6, backgroundColor: '#eee', borderRadius: 20, alignItems: 'center' },
+
+  // Container for the buttons
+  actionRow: {
+    flexDirection: 'row',
+    gap: 8,
+    marginTop: 8,
+  },
+  
+  // The "Chat" Button (Solid Black)
+  chatBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#000',
+    paddingVertical: 6,
+    paddingHorizontal: 10,
+    borderRadius: 20,
+    gap: 4,
+  },
+  chatText: {
+    color: '#fff',
+    fontSize: 12,
+    fontWeight: '600',
+  },
+
+  // The "Return" Button (Light Gray)
+  returnBtn: {
+    backgroundColor: '#f0f0f0',
+    paddingVertical: 6,
+    paddingHorizontal: 12,
+    borderRadius: 20,
+    justifyContent: 'center',
+  },
+  returnText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#000',
   },
 });

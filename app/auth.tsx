@@ -8,6 +8,7 @@ import {
   Text, TextInput, TouchableOpacity,
   View
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { supabase } from '../lib/supabase';
 
 // ==========================================
@@ -54,7 +55,6 @@ const SignInForm = ({ onSwitch }: { onSwitch: () => void }) => {
   const [loading, setLoading] = useState(false);
 
   const handleSignIn = async () => {
-    // Validation
     if (!email || !password) {
       Alert.alert('Missing Fields', 'Please enter both email and password.');
       return;
@@ -63,14 +63,17 @@ const SignInForm = ({ onSwitch }: { onSwitch: () => void }) => {
     setLoading(true);
     const { error } = await supabase.auth.signInWithPassword({ email, password });
     
-    if (error) Alert.alert('Login Failed', error.message);
-    else router.replace('/(tabs)');
-    
-    setLoading(false);
+    if (error) {
+        Alert.alert('Login Failed', error.message);
+        setLoading(false); // Only stop loading on error
+    } 
+    // ELSE: Do nothing! 
+    // The RootLayout listener will see the login and redirect us automatically.
+    // Keeping loading=true prevents the user from clicking again while redirecting.
   };
 
   return (
-    <View style={styles.form}>
+    <SafeAreaView style={styles.form}>
       <Text style={styles.headerTitle}>Welcome Back</Text>
       <Text style={styles.headerSubtitle}>Sign in to continue sharing.</Text>
 
@@ -96,7 +99,7 @@ const SignInForm = ({ onSwitch }: { onSwitch: () => void }) => {
       <TouchableOpacity onPress={onSwitch} style={styles.linkBtn}>
         <Text style={styles.linkText}>New here? Create an account</Text>
       </TouchableOpacity>
-    </View>
+    </SafeAreaView>
   );
 };
 
@@ -111,11 +114,20 @@ const SignUpForm = ({ onSwitch }: { onSwitch: () => void }) => {
   const [address, setAddress] = useState('');
   const [selectedDays, setSelectedDays] = useState<string[]>([]);
   const [timeSlot, setTimeSlot] = useState('');
+  const [contactInfo, setContactInfo] = useState('');
   const [loading, setLoading] = useState(false);
+  const [betaCode, setBetaCode] = useState('');
+
+  const REQUIRED_CODE = "BOOKBOOK2023";
 
   const handleSignUp = async () => {
+    if (betaCode.trim().toUpperCase() !== REQUIRED_CODE) {
+      Alert.alert('Access Denied', 'Invalid Beta Code. Please contact the admin for access.');
+      return;
+    }
+
     // 1. Validation (Same as before)
-    if (!email || !password || !confirmPassword || !fullName || !address || !timeSlot || selectedDays.length === 0) {
+    if (!email || !password || !confirmPassword || !fullName || !address || !timeSlot || !contactInfo || selectedDays.length === 0) {
       Alert.alert('Missing Information', 'Please fill in all fields.');
       return;
     }
@@ -137,8 +149,9 @@ const SignUpForm = ({ onSwitch }: { onSwitch: () => void }) => {
       options: { 
         data: { 
           full_name: fullName,
-          address: address,          // <--- Sending Address here
-          availability: availabilityStr // <--- Sending Time here
+          address: address,
+          availability: availabilityStr,
+          contact_info: contactInfo,
         } 
       }
     });
@@ -146,23 +159,34 @@ const SignUpForm = ({ onSwitch }: { onSwitch: () => void }) => {
     if (error) {
       Alert.alert('Sign Up Failed', error.message);
     } else {
-      // 4. Success!
-      // The Database Trigger handled the inserts. We are done.
-      Alert.alert('Success', 'Account created! Please check your email or log in.');
-      onSwitch(); // Go back to Sign In
+      // If email confirmation is OFF (Auto-login):
+       // Do nothing. RootLayout will handle redirect.
+       
+       // If email confirmation is ON:
+       Alert.alert('Success', 'Account created! Please check your email.');
+       onSwitch(); // Switch to Sign In view
     }
     
     setLoading(false);
   };
 
   return (
-    <View style={styles.form}>
+    <SafeAreaView style={styles.form}>
       <Text style={styles.headerTitle}>Create Account</Text>
       <Text style={styles.headerSubtitle}>Join the library community.</Text>
 
       {/* Identity Fields */}
+      <TextInput
+        style={styles.input}
+        placeholder="Enter Beta Access Code"
+        value={betaCode}
+        onChangeText={setBetaCode}
+        autoCapitalize="characters" // Auto caps for easier entry
+        autoCorrect={false}
+      />
       <TextInput style={styles.input} placeholder="Full Name" value={fullName} onChangeText={setFullName} />
       <TextInput style={styles.input} placeholder="Email" autoCapitalize="none" value={email} onChangeText={setEmail} />
+      <TextInput style={styles.input} placeholder="Contact (Phone or Kakao ID)" autoCapitalize="none" value={contactInfo} onChangeText={setContactInfo} />
       <TextInput style={styles.input} placeholder="Password" secureTextEntry value={password} onChangeText={setPassword} />
       <TextInput style={styles.input} placeholder="Confirm Password" secureTextEntry value={confirmPassword} onChangeText={setConfirmPassword} />
 
@@ -196,7 +220,7 @@ const SignUpForm = ({ onSwitch }: { onSwitch: () => void }) => {
       <TouchableOpacity onPress={onSwitch} style={styles.linkBtn}>
         <Text style={styles.linkText}>Already have an account? Log In</Text>
       </TouchableOpacity>
-    </View>
+    </SafeAreaView>
   );
 };
 
