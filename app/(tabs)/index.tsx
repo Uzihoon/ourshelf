@@ -1,98 +1,231 @@
-import { Image } from 'expo-image';
-import { Platform, StyleSheet } from 'react-native';
+import { BookStatus } from '@/lib/type';
+import { useRouter } from 'expo-router';
+import React, { useCallback, useEffect, useState } from 'react';
+import { ActivityIndicator, Alert, FlatList, Image, RefreshControl, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { supabase } from '../../lib/supabase';
 
-import { HelloWave } from '@/components/hello-wave';
-import ParallaxScrollView from '@/components/parallax-scroll-view';
-import { ThemedText } from '@/components/themed-text';
-import { ThemedView } from '@/components/themed-view';
-import { Link } from 'expo-router';
+// Types for our data
+type BookWithOwner = {
+  id: string;
+  title: string;
+  author: string;
+  cover_url: string;
+  owner_id: string;
+  profiles: {
+    full_name: string;
+  };
+};
 
 export default function HomeScreen() {
-  return (
-    <ParallaxScrollView
-      headerBackgroundColor={{ light: '#A1CEDC', dark: '#1D3D47' }}
-      headerImage={
-        <Image
-          source={require('@/assets/images/partial-react-logo.png')}
-          style={styles.reactLogo}
-        />
-      }>
-      <ThemedView style={styles.titleContainer}>
-        <ThemedText type="title">Welcome!</ThemedText>
-        <HelloWave />
-      </ThemedView>
-      <ThemedView style={styles.stepContainer}>
-        <ThemedText type="subtitle">Step 1: Try it</ThemedText>
-        <ThemedText>
-          Edit <ThemedText type="defaultSemiBold">app/(tabs)/index.tsx</ThemedText> to see changes.
-          Press{' '}
-          <ThemedText type="defaultSemiBold">
-            {Platform.select({
-              ios: 'cmd + d',
-              android: 'cmd + m',
-              web: 'F12',
-            })}
-          </ThemedText>{' '}
-          to open developer tools.
-        </ThemedText>
-      </ThemedView>
-      <ThemedView style={styles.stepContainer}>
-        <Link href="/modal">
-          <Link.Trigger>
-            <ThemedText type="subtitle">Step 2: Explore</ThemedText>
-          </Link.Trigger>
-          <Link.Preview />
-          <Link.Menu>
-            <Link.MenuAction title="Action" icon="cube" onPress={() => alert('Action pressed')} />
-            <Link.MenuAction
-              title="Share"
-              icon="square.and.arrow.up"
-              onPress={() => alert('Share pressed')}
-            />
-            <Link.Menu title="More" icon="ellipsis">
-              <Link.MenuAction
-                title="Delete"
-                icon="trash"
-                destructive
-                onPress={() => alert('Delete pressed')}
-              />
-            </Link.Menu>
-          </Link.Menu>
-        </Link>
+  const [books, setBooks] = useState<BookWithOwner[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [requestedBookIds, setRequestedBookIds] = useState<Set<string>>(new Set());
+  const router = useRouter();
 
-        <ThemedText>
-          {`Tap the Explore tab to learn more about what's included in this starter app.`}
-        </ThemedText>
-      </ThemedView>
-      <ThemedView style={styles.stepContainer}>
-        <ThemedText type="subtitle">Step 3: Get a fresh start</ThemedText>
-        <ThemedText>
-          {`When you're ready, run `}
-          <ThemedText type="defaultSemiBold">npm run reset-project</ThemedText> to get a fresh{' '}
-          <ThemedText type="defaultSemiBold">app</ThemedText> directory. This will move the current{' '}
-          <ThemedText type="defaultSemiBold">app</ThemedText> to{' '}
-          <ThemedText type="defaultSemiBold">app-example</ThemedText>.
-        </ThemedText>
-      </ThemedView>
-    </ParallaxScrollView>
+  const fetchBooks = useCallback(async () => {
+    try {
+      // 1. Get current user ID so we can filter out our own books
+      const { data: { user } } = await supabase.auth.getUser();
+      if (!user) return;
+
+      // 2. The Query
+      const { data: booksData, error: booksError } = await supabase
+        .from('books')
+        .select(`
+          *,
+          profiles ( full_name )
+        `)
+        .eq('status', BookStatus.AVAILABLE)     // Only available books
+        .neq('owner_id', user.id)      // Not my own books
+        .order('created_at', { ascending: false }); // Newest first
+
+      if (booksError) throw booksError;
+      setBooks(booksData as any); // Type casting for simplicity in MVP
+
+      const { data: myRequestData, error: reqError } = await supabase
+          .from('transactions')
+          .select('book_id')
+          .eq('borrower_id', user.id)
+          .in('status', ['pending', 'active']);
+      
+      if (reqError) throw reqError;
+      
+      const myBookIds = new Set(myRequestData.map(r => r.book_id));
+
+      setRequestedBookIds(myBookIds);
+    } catch (error: any) {
+      Alert.alert('Error', error.message);
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
+    }
+  }, []);
+
+  // Initial load
+  useEffect(() => {
+    fetchBooks();
+  }, []);
+
+  // Handle Request (The Transaction)
+  const handleRequest = async (book: BookWithOwner) => {
+    const { data: { user } } = await supabase.auth.getUser();
+    if (!user) return;
+
+    Alert.alert(
+      "Request Book",
+      `Do you want to request "${book.title}" from ${book.profiles?.full_name || 'the owner'}?`,
+      [
+        { text: "Cancel", style: "cancel" },
+        { 
+          text: "Request", 
+          onPress: async () => {
+            const { error } = await supabase.from('transactions').insert({
+              book_id: book.id,
+              owner_id: book.owner_id,
+              borrower_id: user.id,
+              status: 'pending'
+            });
+
+            if (error) {
+              Alert.alert('Error', error.message);
+            } else {
+              Alert.alert('Success', 'Request sent! Wait for the owner to approve.');
+              // Optional: Update local state to hide the book or show "Requested"
+            }
+          }
+        }
+      ]
+    );
+  };
+
+  return (
+    <SafeAreaView style={styles.container}>
+      <View style={styles.header}>
+        <Text style={styles.headerTitle}>Fresh Arrivals</Text>
+      </View>
+
+      {loading ? (
+        <ActivityIndicator size="large" color="#000" style={{ marginTop: 50 }} />
+      ) : (
+        <FlatList
+          data={books}
+          keyExtractor={(item) => item.id}
+          contentContainerStyle={styles.list}
+          refreshControl={
+            <RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); fetchBooks(); }} />
+          }
+          ListEmptyComponent={
+            <Text style={styles.emptyText}>No books available right now. Be the first to add one!</Text>
+          }
+          renderItem={({ item }) => {
+            const isRequested = requestedBookIds.has(item.id);
+
+            return (
+            <TouchableOpacity onPress={() => router.push(`/book/${item.id}`)}>
+              <View style={styles.card}>
+                <Image 
+                  source={{ uri: item.cover_url || 'https://via.placeholder.com/150' }} 
+                  style={styles.cover} 
+                />
+                <View style={styles.info}>
+                  <Text style={styles.title} numberOfLines={2}>{item.title}</Text>
+                  <Text style={styles.author}>{item.author}</Text>
+                  
+                  <View style={styles.ownerBadge}>
+                    <Text style={styles.ownerText}>From: {item.profiles?.full_name || 'Anonymous'}</Text>
+                  </View>
+
+                  <TouchableOpacity 
+                    style={[
+                      styles.borrowButton,
+                      isRequested && styles.disabledButton
+                    ]}
+                    disabled={isRequested}
+                    onPress={() => handleRequest(item)}
+                  >
+                    <Text style={styles.borrowButtonText}>{isRequested ? 'Request Pending' : 'Request to Borrow'}</Text>
+                  </TouchableOpacity>
+                </View>
+              </View>
+            </TouchableOpacity>
+            )
+          }}
+        />
+      )}
+    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  titleContainer: {
+  container: { flex: 1, backgroundColor: '#fff' },
+  header: { padding: 20, borderBottomWidth: 1, borderBottomColor: '#f0f0f0' },
+  headerTitle: { fontSize: 28, fontWeight: '800', letterSpacing: -0.5 },
+  list: { padding: 16 },
+  emptyText: { textAlign: 'center', marginTop: 50, color: '#999', fontSize: 16 },
+  
+  // Card Styles
+  card: {
     flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
+    marginBottom: 24,
+    backgroundColor: '#fff',
+    // Shadow for depth
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.1,
+    shadowRadius: 8,
+    elevation: 3,
+    borderRadius: 12,
+    padding: 12,
+    borderWidth: 1,
+    borderColor: '#f0f0f0'
   },
-  stepContainer: {
-    gap: 8,
+  cover: {
+    width: 80,
+    height: 120,
+    borderRadius: 6,
+    backgroundColor: '#eee',
+  },
+  info: {
+    flex: 1,
+    marginLeft: 16,
+    justifyContent: 'space-between',
+  },
+  title: {
+    fontSize: 16,
+    fontWeight: '700',
+    marginBottom: 4,
+  },
+  author: {
+    fontSize: 14,
+    color: '#666',
     marginBottom: 8,
   },
-  reactLogo: {
-    height: 178,
-    width: 290,
-    bottom: 0,
-    left: 0,
-    position: 'absolute',
+  ownerBadge: {
+    backgroundColor: '#f5f5f5',
+    paddingVertical: 4,
+    paddingHorizontal: 8,
+    borderRadius: 4,
+    alignSelf: 'flex-start',
+    marginBottom: 10,
   },
+  ownerText: {
+    fontSize: 12,
+    color: '#444',
+  },
+  borrowButton: {
+    backgroundColor: '#000',
+    paddingVertical: 10,
+    borderRadius: 8,
+    alignItems: 'center',
+  },
+  borrowButtonText: {
+    color: '#fff',
+    fontWeight: '600',
+    fontSize: 14,
+  },
+  disabledButton: {
+    backgroundColor: '#ccc'
+  }
 });
