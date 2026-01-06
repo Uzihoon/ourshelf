@@ -53,6 +53,7 @@ const SignInForm = ({ onSwitch }: { onSwitch: () => void }) => {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
+  
 
   const handleSignIn = async () => {
     if (!email || !password) {
@@ -61,12 +62,32 @@ const SignInForm = ({ onSwitch }: { onSwitch: () => void }) => {
     }
 
     setLoading(true);
-    const { error } = await supabase.auth.signInWithPassword({ email, password });
+    const { error, data } = await supabase.auth.signInWithPassword({ email, password });
     
     if (error) {
         Alert.alert('Login Failed', error.message);
         setLoading(false); // Only stop loading on error
-    } 
+        return;
+    }
+
+    if (data.user) {
+      const { data: profile } = await supabase
+        .from('profiles')
+        .select('status')
+        .eq('id', data.user.id)
+        .single();
+
+      if (profile?.status === 'deleted') {
+        await supabase.auth.signOut();
+        Alert.alert("Login Failed", "Invalid login credentials.");
+        setLoading(false);
+        return;
+      }
+    }
+
+    // 3. Success & Active
+    // We keep loading(true) here so the button stays disabled 
+    // while _layout.tsx handles the redirect to the Home screen.
     // ELSE: Do nothing! 
     // The RootLayout listener will see the login and redirect us automatically.
     // Keeping loading=true prevents the user from clicking again while redirecting.
@@ -83,6 +104,7 @@ const SignInForm = ({ onSwitch }: { onSwitch: () => void }) => {
         autoCapitalize="none"
         value={email}
         onChangeText={setEmail}
+        placeholderTextColor="#999"
       />
       <TextInput
         style={styles.input}
@@ -90,6 +112,7 @@ const SignInForm = ({ onSwitch }: { onSwitch: () => void }) => {
         secureTextEntry
         value={password}
         onChangeText={setPassword}
+        placeholderTextColor="#999"
       />
 
       <TouchableOpacity style={styles.button} onPress={handleSignIn} disabled={loading}>
@@ -183,18 +206,20 @@ const SignUpForm = ({ onSwitch }: { onSwitch: () => void }) => {
         onChangeText={setBetaCode}
         autoCapitalize="characters" // Auto caps for easier entry
         autoCorrect={false}
+        placeholderTextColor="#999"
       />
-      <TextInput style={styles.input} placeholder="Full Name" value={fullName} onChangeText={setFullName} />
-      <TextInput style={styles.input} placeholder="Email" autoCapitalize="none" value={email} onChangeText={setEmail} />
-      <TextInput style={styles.input} placeholder="Contact (Phone or Kakao ID)" autoCapitalize="none" value={contactInfo} onChangeText={setContactInfo} />
-      <TextInput style={styles.input} placeholder="Password" secureTextEntry value={password} onChangeText={setPassword} />
-      <TextInput style={styles.input} placeholder="Confirm Password" secureTextEntry value={confirmPassword} onChangeText={setConfirmPassword} />
+      <TextInput placeholderTextColor="#999" style={styles.input} placeholder="Full Name" value={fullName} onChangeText={setFullName} />
+      <TextInput placeholderTextColor="#999" style={styles.input} placeholder="Email" autoCapitalize="none" value={email} onChangeText={setEmail} />
+      <TextInput placeholderTextColor="#999" style={styles.input} placeholder="Contact (Phone or Kakao ID)" autoCapitalize="none" value={contactInfo} onChangeText={setContactInfo} />
+      <TextInput placeholderTextColor="#999" style={styles.input} placeholder="Password" secureTextEntry value={password} onChangeText={setPassword} />
+      <TextInput placeholderTextColor="#999" style={styles.input} placeholder="Confirm Password" secureTextEntry value={confirmPassword} onChangeText={setConfirmPassword} />
 
       {/* Location Fields */}
       <View style={styles.extraSection}>
         <Text style={styles.sectionLabel}>Pickup Location</Text>
         <View style={styles.autocompleteContainer}>
           <TextInput 
+            placeholderTextColor="#999"
             style={[styles.input, { marginTop: 5, marginBottom: 15, backgroundColor: '#fff' }]} 
             placeholder="Location (e.g. Metrotown)" 
             value={address} 
@@ -206,6 +231,7 @@ const SignUpForm = ({ onSwitch }: { onSwitch: () => void }) => {
         <DaySelector selected={selectedDays} onSelect={setSelectedDays} />
         
         <TextInput 
+          placeholderTextColor="#999"
           style={[styles.input, { marginTop: 5, backgroundColor: '#fff' }]} 
           placeholder="Time (e.g. 7pm - 9pm)" 
           value={timeSlot} 

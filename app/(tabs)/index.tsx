@@ -128,6 +128,7 @@ export default function HomeScreen() {
         <View style={styles.searchContainer}>
         <Ionicons name="search" size={20} color="gray" style={{ marginRight: 8 }} />
         <TextInput 
+          placeholderTextColor="#999"
           style={styles.searchInput}
           placeholder="Search Title or Author..."
           value={searchQuery}
@@ -193,7 +194,7 @@ const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: '#fff' },
   header: { padding: 20, borderBottomWidth: 1, borderBottomColor: '#f0f0f0' },
   headerTitle: { fontSize: 28, fontWeight: '800', letterSpacing: -0.5 },
-  list: { padding: 16 },
+  list: { padding: 16, paddingBottom: 60 },
   emptyText: { textAlign: 'center', marginTop: 50, color: '#999', fontSize: 16 },
   
   // Card Styles

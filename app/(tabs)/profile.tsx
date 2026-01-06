@@ -1,5 +1,6 @@
 import { BookStatus, TransactionStatus } from '@/lib/type';
 import { Ionicons } from '@expo/vector-icons';
+import * as Clipboard from 'expo-clipboard';
 import { useRouter } from 'expo-router';
 import React, { useCallback, useEffect, useState } from 'react';
 import {
@@ -197,9 +198,6 @@ export default function ProfileScreen() {
     if (pError || lError) {
       Alert.alert('Error', pError?.message || lError?.message);
     } else {
-      Alert.alert('Success', 'Profile updated!');
-      
-      // --- THE FIX: INSTANT UI UPDATE ---
       // Update local state immediately so you see the change
       setProfile({ ...profile, full_name: editName, contact_info: editContact });
       
@@ -236,7 +234,10 @@ export default function ProfileScreen() {
     }
     
     Alert.alert("Contact Owner", `Reach out via: ${contactInfo}`, [
-      { text: "Copy", onPress: () => Alert.alert("Copied", "Info copied to clipboard.") }, // simplified for MVP
+      { text: "Copy", onPress: async () => {
+        await Clipboard.setStringAsync(contactInfo);
+        Alert.alert("Copied", "Contact info copied to clipboard!");
+      }},
       { text: "Call/SMS", onPress: () => Linking.openURL(`sms:${contactInfo}`) },
       { text: "Close", style: "cancel" }
     ]);
@@ -302,6 +303,43 @@ export default function ProfileScreen() {
 
             Alert.alert("Success", "Book returned! It's now available for others.");
             fetchData(); // Refresh UI
+          }
+        }
+      ]
+    );
+  };
+
+  const handleDeleteAccount = async () => {
+    Alert.alert(
+      "Delete Account",
+      "Are you sure? This action is permanent and cannot be undone. You will be logged out immediately.",
+      [
+        { text: "Cancel", style: "cancel" },
+        { 
+          text: "Delete", 
+          style: "destructive",
+          onPress: async () => {
+            const { data: { user } } = await supabase.auth.getUser();
+            if (!user) return;
+
+            // 1. Soft Delete: Mark as deleted and clear sensitive PII
+            const { error } = await supabase
+              .from('profiles')
+              .update({ 
+                status: 'deleted',
+                contact_info: null, // Clear contact info for privacy
+                full_name: 'Deactivated User' // Anonymize name (Optional, but recommended)
+              })
+              .eq('id', user.id);
+
+            if (error) {
+              Alert.alert("Error", "Could not delete account. Please contact support.");
+              return;
+            }
+
+            // 2. Sign Out
+            await supabase.auth.signOut();
+            // Router will automatically send them to Auth screen due to _layout.tsx logic
           }
         }
       ]
@@ -434,7 +472,6 @@ export default function ProfileScreen() {
             </TouchableOpacity>
           </View>
         </View>
-
         {/* INCOMING REQUESTS */}
         {incomingRequests.length > 0 && (
           <View style={styles.section}>
@@ -585,7 +622,12 @@ export default function ProfileScreen() {
             )
           }))}
         </View>
-
+        <View style={styles.footer}>
+          <Text style={styles.versionText}>OurShelf Beta v1.0.5</Text>
+          <TouchableOpacity style={styles.deleteLink} onPress={handleDeleteAccount}>
+            <Text style={styles.deleteText}>Delete Account</Text>
+          </TouchableOpacity>
+        </View>
       </ScrollView>
 
       {/* EDIT MODAL */}
@@ -601,13 +643,14 @@ export default function ProfileScreen() {
             
             <ScrollView contentContainerStyle={styles.form}>
               <Text style={styles.label}>Name</Text>
-              <TextInput style={styles.input} value={editName} onChangeText={setEditName} />
+              <TextInput placeholderTextColor="#999" style={styles.input} value={editName} onChangeText={setEditName} />
               <Text style={styles.label}>Contact Info (Phone / Kakao ID)</Text>
-              <TextInput style={styles.input} value={editContact} onChangeText={setEditContact} placeholder="e.g. 777 888 9999" />
+              <TextInput placeholderTextColor="#999" style={styles.input} value={editContact} onChangeText={setEditContact} placeholder="e.g. 777 888 9999" />
 
               <Text style={styles.label}>Pickup Location</Text>
               <View style={styles.placesContainer}>
                  <TextInput
+                  placeholderTextColor="#999"
                   style={styles.input}
                   placeholder="Pickup Location (e.g. Metrotown)"
                   value={editAddress}
@@ -619,7 +662,7 @@ export default function ProfileScreen() {
               <DaySelector selected={editDays} onSelect={setEditDays} />
 
               <Text style={styles.label}>Time Slot</Text>
-              <TextInput style={styles.input} value={editTime} onChangeText={setEditTime} placeholder="e.g. 18:00 - 20:00" />
+              <TextInput placeholderTextColor="#999" style={styles.input} value={editTime} onChangeText={setEditTime} placeholder="e.g. 18:00 - 20:00" />
 
               <TouchableOpacity style={styles.saveBtn} onPress={saveProfile} disabled={saving}>
                 <Text style={styles.saveBtnText}>{saving ? 'Saving...' : 'Save Changes'}</Text>
@@ -776,5 +819,26 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '600',
     color: '#000',
+  },
+  // Delete
+  footer: {
+    marginTop: 10,
+    alignItems: 'center',
+    paddingBottom: 50,
+    gap: 6,
+  },
+  versionText: {
+    color: '#ccc',
+    fontSize: 12,
+  },
+  deleteLink: {
+    paddingVertical: 8,
+    paddingHorizontal: 16,
+  },
+  deleteText: {
+    color: '#ff3b30',
+    fontSize: 14,
+    opacity: 0.5,
+    fontWeight: '600',
   },
 });

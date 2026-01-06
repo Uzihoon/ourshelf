@@ -1,14 +1,10 @@
-import { useColorScheme } from '@/hooks/use-color-scheme'; // Keep hooks if they exist
 import { Ionicons } from '@expo/vector-icons'; // Standard icons
 import { Tabs } from 'expo-router';
 import React from 'react';
 import { Platform } from 'react-native';
 
 export default function TabLayout() {
-  const colorScheme = useColorScheme();
-  
-  // distinct active color (black for light mode, white for dark)
-  const activeColor = colorScheme === 'dark' ? '#fff' : '#000';
+  const activeColor = '#000';
 
   return (
     <Tabs

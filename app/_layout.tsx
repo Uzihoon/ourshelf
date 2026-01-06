@@ -10,18 +10,45 @@ export default function RootLayout() {
   const segments = useSegments();
 
   useEffect(() => {
-    // 1. Initial Session Check
-    const checkSession = async () => {
-      const { data } = await supabase.auth.getSession();
-      setSession(data.session);
-      setInitialized(true);
+    const handleSessionCheck = async (session: any) => {
+      if (!session?.user) {
+        setSession(null);
+        return;
+      }
+
+      // 1. Check Profile Status
+      const { data: profile } = await supabase
+        .from('profiles')
+        .select('status')
+        .eq('id', session.user.id)
+        .single();
+
+      // 2. BLOCK DELETED USERS
+      if (profile?.status === 'deleted') {
+        // Sign them out immediately
+        await supabase.auth.signOut();
+        setSession(null);
+      } else {
+        // Active user -> Let them in
+        setSession(session);
+      }
     };
 
-    checkSession();
+    const initialize = async () => {
+      try {
+        const { data } = await supabase.auth.getSession();
+        await handleSessionCheck(data.session);
+      } catch (err) {
+        // silent error
+      } finally {
+        setInitialized(true);
+      }
+    };
 
-    // 2. Continuous Listener
+    initialize();
+
     const { data: { subscription } } = supabase.auth.onAuthStateChange(async (_event, session) => {
-      setSession(session);
+      await handleSessionCheck(session);
     });
 
     return () => subscription.unsubscribe();

@@ -167,6 +167,7 @@ export default function AddBookScreen() {
     <SafeAreaView style={styles.container}>
       <View style={styles.searchContainer}>
         <TextInput
+          placeholderTextColor="#999"
           style={styles.input}
           placeholder="Search by Title or ISBN..."
           value={query}
