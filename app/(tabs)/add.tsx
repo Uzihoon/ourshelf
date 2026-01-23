@@ -1,3 +1,5 @@
+import GuestView from '@/components/GuestView';
+import { useAuth } from '@/context/AuthContext';
 import { BookStatus } from '@/lib/type';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
@@ -62,6 +64,7 @@ export default function AddBookScreen() {
   const [results, setResults] = useState<GoogleBook[]>([]);
   const [loading, setLoading] = useState(false);
   const [isEmpty, setIsEmpty] = useState(false);
+  const { isGuest } = useAuth();
 
   const router = useRouter();
 
@@ -122,6 +125,10 @@ export default function AddBookScreen() {
   }, [query])
 
   const content = useMemo(() => {
+    if (isGuest) {
+      return null;
+    }
+
     if (loading) {
       return <ActivityIndicator size="large" color="#000" style={{ marginTop: 50 }}/>
     }
@@ -162,6 +169,10 @@ export default function AddBookScreen() {
       />
     )
   }, [results, loading, query, isEmpty]);
+
+  if (isGuest) {
+    return <GuestView message="Please log in to add books to the library." />;
+  }
 
   return (
     <SafeAreaView style={styles.container}>

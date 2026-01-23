@@ -1,3 +1,4 @@
+import { useAuth } from '@/context/AuthContext';
 import { BookStatus } from '@/lib/type';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
@@ -6,7 +7,7 @@ import { ActivityIndicator, Alert, FlatList, Image, RefreshControl, StyleSheet, 
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { supabase } from '../../lib/supabase';
 
-// Types for our data
+// Types
 type BookWithOwner = {
   id: string;
   title: string;
@@ -18,12 +19,41 @@ type BookWithOwner = {
   };
 };
 
+// 🎨 MOCK DATA (For Guest Mode)
+const MOCK_BOOKS: BookWithOwner[] = [
+  {
+    id: 'mock-1',
+    title: 'The Great Gatsby',
+    author: 'F. Scott Fitzgerald',
+    cover_url: 'https://covers.openlibrary.org/b/id/7222161-L.jpg',
+    owner_id: 'mock-owner',
+    profiles: { full_name: 'Alice Reader' }
+  },
+  {
+    id: 'mock-2',
+    title: '1984',
+    author: 'George Orwell',
+    cover_url: 'https://covers.openlibrary.org/b/id/7222246-L.jpg',
+    owner_id: 'mock-owner',
+    profiles: { full_name: 'Bob Smith' }
+  },
+  {
+    id: 'mock-3',
+    title: 'To Kill a Mockingbird',
+    author: 'Harper Lee',
+    cover_url: 'https://covers.openlibrary.org/b/id/8225266-L.jpg',
+    owner_id: 'mock-owner',
+    profiles: { full_name: 'Charlie Brown' }
+  }
+];
+
 export default function HomeScreen() {
   const [books, setBooks] = useState<BookWithOwner[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [requestedBookIds, setRequestedBookIds] = useState<Set<string>>(new Set());
-
+  
+  const { isGuest, exitGuestMode } = useAuth();
   const [searchQuery, setSearchQuery] = useState('');
   const [debouncedQuery, setDebouncedQuery] = useState('');
 
@@ -31,24 +61,32 @@ export default function HomeScreen() {
 
   const fetchBooks = useCallback(async () => {
     try {
-      // 1. Get current user ID so we can filter out our own books
+      // 1. 🛡️ GUEST MODE CHECK
+      if (isGuest) {
+        // Don't call API. Just simulate a network delay for realism (optional) and set mock data.
+        // We also reset requestedBookIds since guests have no requests.
+        setBooks(MOCK_BOOKS);
+        setRequestedBookIds(new Set());
+        setLoading(false);
+        setRefreshing(false);
+        return; 
+      }
+
+      // 2. 👤 REAL USER LOGIC (Supabase API)
       const { data: { user } } = await supabase.auth.getUser();
       if (!user) return;
 
-      // 2. The Query
       const { data: booksData, error: booksError } = await supabase
         .from('books')
-        .select(`
-          *,
-          profiles ( full_name )
-        `)
-        .eq('status', BookStatus.AVAILABLE)     // Only available books
-        .neq('owner_id', user.id)      // Not my own books
-        .order('created_at', { ascending: false }); // Newest first
+        .select(`*, profiles ( full_name )`)
+        .eq('status', BookStatus.AVAILABLE)
+        .neq('owner_id', user.id) 
+        .order('created_at', { ascending: false });
 
       if (booksError) throw booksError;
-      setBooks(booksData as any); // Type casting for simplicity in MVP
+      setBooks(booksData as any); 
 
+      // Fetch requests
       const { data: myRequestData, error: reqError } = await supabase
           .from('transactions')
           .select('book_id')
@@ -58,29 +96,25 @@ export default function HomeScreen() {
       if (reqError) throw reqError;
       
       const myBookIds = new Set(myRequestData.map(r => r.book_id));
-
       setRequestedBookIds(myBookIds);
+
     } catch (error: any) {
       Alert.alert('Error', error.message);
     } finally {
       setLoading(false);
       setRefreshing(false);
     }
-  }, []);
+  }, [isGuest]); // Dependency updated
 
-  // Initial load
   useEffect(() => {
     fetchBooks();
-  }, []);
+  }, [fetchBooks]); // Re-fetch if auth state changes
 
   useEffect(() => {
     const handler = setTimeout(() => {
       setDebouncedQuery(searchQuery);
     }, 300);
-
-    return () => {
-      clearTimeout(handler); // Cleanup if user types again before 300ms
-    };
+    return () => clearTimeout(handler);
   }, [searchQuery]);
 
   const filteredBooks = books.filter(book => 
@@ -88,10 +122,33 @@ export default function HomeScreen() {
     book.author.toLowerCase().includes(debouncedQuery.toLowerCase())
   );
 
-  // Handle Request (The Transaction)
   const handleRequest = async (book: BookWithOwner) => {
+    // 🛡️ GUEST PROTECTION
+    if (isGuest) {
+      Alert.alert(
+        "Account Required",
+        "You need to sign in to request books.",
+        [
+          { text: "Cancel", style: "cancel" },
+          { text: "Sign In", 
+            onPress: () => {
+              exitGuestMode();
+              router.push('/auth') 
+            }
+          }
+        ]
+      );
+      return;
+    }
+
     const { data: { user } } = await supabase.auth.getUser();
     if (!user) return;
+
+    // Prevent requesting mock data if somehow a user sees it (edge case)
+    if (book.id.startsWith('mock-')) {
+       Alert.alert("Demo Book", "This is just a demo book to show how the app looks!");
+       return;
+    }
 
     Alert.alert(
       "Request Book",
@@ -112,7 +169,8 @@ export default function HomeScreen() {
               Alert.alert('Error', error.message);
             } else {
               Alert.alert('Success', 'Request sent! Wait for the owner to approve.');
-              // Optional: Update local state to hide the book or show "Requested"
+              // Optimistically update UI
+              setRequestedBookIds(prev => new Set(prev).add(book.id));
             }
           }
         }
@@ -123,19 +181,21 @@ export default function HomeScreen() {
   return (
     <SafeAreaView style={styles.container}>
       <View style={styles.header}>
-        <Text style={styles.headerTitle}>Fresh Arrivals</Text>
+        <Text style={styles.headerTitle}>
+          {isGuest ? 'Explore Library (Guest)' : 'Fresh Arrivals'}
+        </Text>
 
         <View style={styles.searchContainer}>
-        <Ionicons name="search" size={20} color="gray" style={{ marginRight: 8 }} />
-        <TextInput 
-          placeholderTextColor="#999"
-          style={styles.searchInput}
-          placeholder="Search Title or Author..."
-          value={searchQuery}
-          onChangeText={setSearchQuery}
-          clearButtonMode="while-editing"
-        />
-      </View>
+          <Ionicons name="search" size={20} color="gray" style={{ marginRight: 8 }} />
+          <TextInput 
+            placeholderTextColor="#999"
+            style={styles.searchInput}
+            placeholder="Search Title or Author..."
+            value={searchQuery}
+            onChangeText={setSearchQuery}
+            clearButtonMode="while-editing"
+          />
+        </View>
       </View>
 
       {loading ? (
@@ -149,13 +209,13 @@ export default function HomeScreen() {
             <RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); fetchBooks(); }} />
           }
           ListEmptyComponent={
-            <Text style={styles.emptyText}>No books available right now. Be the first to add one!</Text>
+            <Text style={styles.emptyText}>No books available right now.</Text>
           }
           renderItem={({ item }) => {
             const isRequested = requestedBookIds.has(item.id);
 
             return (
-            <TouchableOpacity onPress={() => router.push(`/book/${item.id}`)}>
+            <TouchableOpacity onPress={() => {if (!isGuest) router.push(`/book/${item.id}`)}}>
               <View style={styles.card}>
                 <Image 
                   source={{ uri: item.cover_url || 'https://via.placeholder.com/150' }} 
@@ -172,12 +232,15 @@ export default function HomeScreen() {
                   <TouchableOpacity 
                     style={[
                       styles.borrowButton,
-                      isRequested && styles.disabledButton
+                      isRequested && styles.disabledButton,
+                      // Optional: Different color for Guest to encourage click?
                     ]}
                     disabled={isRequested}
                     onPress={() => handleRequest(item)}
                   >
-                    <Text style={styles.borrowButtonText}>{isRequested ? 'Request Pending' : 'Request to Borrow'}</Text>
+                    <Text style={styles.borrowButtonText}>
+                      {isRequested ? 'Request Pending' : 'Request to Borrow'}
+                    </Text>
                   </TouchableOpacity>
                 </View>
               </View>
@@ -202,7 +265,6 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     marginBottom: 12,
     backgroundColor: '#fff',
-    // Shadow for depth
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.1,
@@ -218,6 +280,7 @@ const styles = StyleSheet.create({
     height: 120,
     borderRadius: 6,
     backgroundColor: '#eee',
+    resizeMode: 'cover'
   },
   info: {
     flex: 1,

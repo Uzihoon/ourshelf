@@ -1,3 +1,4 @@
+import { useAuth } from '@/context/AuthContext';
 import { Ionicons } from '@expo/vector-icons'; // Added for icons
 import { useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
 import React, { useEffect, useState } from 'react';
@@ -10,6 +11,7 @@ export default function BookDetailScreen() {
   const [locations, setLocations] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [hasRequested, setHasRequested] = useState(false);
+  const { isGuest } = useAuth();
 
   const router = useRouter();
 
@@ -136,11 +138,13 @@ export default function BookDetailScreen() {
       </ScrollView>
 
       {/* Footer Button */}
-      <View style={styles.footer}>
-        <TouchableOpacity style={[styles.button, hasRequested && styles.disabledText]} onPress={handleRequest} disabled={hasRequested}>
-          <Text style={styles.buttonText}>{hasRequested ? 'Request Pending' : 'Request to Borrow'}</Text>
-        </TouchableOpacity>
-      </View>
+      {!isGuest && (
+        <View style={styles.footer}>
+          <TouchableOpacity style={[styles.button, hasRequested && styles.disabledText]} onPress={handleRequest} disabled={hasRequested}>
+            <Text style={styles.buttonText}>{hasRequested ? 'Request Pending' : 'Request to Borrow'}</Text>
+          </TouchableOpacity>
+        </View>
+      )}
     </View>
   );
 }

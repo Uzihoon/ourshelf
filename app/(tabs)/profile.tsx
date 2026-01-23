@@ -1,3 +1,5 @@
+import GuestView from '@/components/GuestView';
+import { useAuth } from '@/context/AuthContext';
 import { BookStatus, TransactionStatus } from '@/lib/type';
 import { Ionicons } from '@expo/vector-icons';
 import * as Clipboard from 'expo-clipboard';
@@ -88,6 +90,8 @@ export default function ProfileScreen() {
   const [editTime, setEditTime] = useState('');
   const [saving, setSaving] = useState(false);
   const [editContact, setEditContact] = useState('');
+  
+  const { isGuest } = useAuth();
 
   const fetchData = useCallback(async () => {
     if (!refreshing) setLoading(true);
@@ -146,7 +150,7 @@ export default function ProfileScreen() {
     setRefreshing(false);
   }, []);
 
-  useEffect(() => { fetchData(); }, []);
+  useEffect(() => { if (!isGuest) fetchData(); }, [isGuest]);
 
   // --- HANDLERS ---
 
@@ -276,7 +280,6 @@ export default function ProfileScreen() {
   };
 
   const handleReturnBook = async (transactionId: string, bookId: string) => {
-    console.log(bookId)
     Alert.alert(
       "Return Book",
       "Are you sure you have returned this book to the owner?",
@@ -436,6 +439,10 @@ export default function ProfileScreen() {
         return { bg: '#eee', text: '#000', label: status };
     }
   };
+
+  if (isGuest) {
+    return <GuestView message="Log in to view your shelf and manage requests." />;
+  }
 
   if (loading && !refreshing) {
     return <ProfileSkeleton />;
