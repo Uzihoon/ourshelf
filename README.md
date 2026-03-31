@@ -1,50 +1,126 @@
-# Welcome to your Expo app 👋
+# OurShelf
 
-This is an [Expo](https://expo.dev) project created with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).
+OurShelf is an Expo + React Native app for sharing physical books with people nearby. Users can browse available books, add titles to their shelf, send borrow requests, manage lending activity, and publish meetup availability through a Supabase-backed profile.
 
-## Get started
+## What It Does
 
-1. Install dependencies
+- Browse books shared by other users
+- Search and add books using the Google Books API
+- Request to borrow available books
+- Approve, reject, and track lending transactions
+- Manage a profile, contact info, and meetup availability
+- Explore the app in guest mode with demo data
 
-   ```bash
-   npm install
-   ```
+## Stack
 
-2. Start the app
+- Expo
+- React Native
+- Expo Router
+- Supabase Auth + Database
+- TypeScript
 
-   ```bash
-   npx expo start
-   ```
+## Getting Started
 
-In the output, you'll find options to open the app in a
-
-- [development build](https://docs.expo.dev/develop/development-builds/introduction/)
-- [Android emulator](https://docs.expo.dev/workflow/android-studio-emulator/)
-- [iOS simulator](https://docs.expo.dev/workflow/ios-simulator/)
-- [Expo Go](https://expo.dev/go), a limited sandbox for trying out app development with Expo
-
-You can start developing by editing the files inside the **app** directory. This project uses [file-based routing](https://docs.expo.dev/router/introduction).
-
-## Get a fresh project
-
-When you're ready, run:
+### 1. Install dependencies
 
 ```bash
-npm run reset-project
+npm install
 ```
 
-This command will move the starter code to the **app-example** directory and create a blank **app** directory where you can start developing.
+### 2. Create a local env file
 
-## Learn more
+Create `.env.local` in the project root with:
 
-To learn more about developing your project with Expo, look at the following resources:
+```bash
+EXPO_PUBLIC_SUPABASE_URL=your_supabase_project_url
+EXPO_PUBLIC_SUPABASE_ANON_KEY=your_supabase_anon_key
+GOOGLE_API_KEY=your_google_books_api_key
+```
 
-- [Expo documentation](https://docs.expo.dev/): Learn fundamentals, or go into advanced topics with our [guides](https://docs.expo.dev/guides).
-- [Learn Expo tutorial](https://docs.expo.dev/tutorial/introduction/): Follow a step-by-step tutorial where you'll create a project that runs on Android, iOS, and the web.
+Notes:
 
-## Join the community
+- `.env.local` is gitignored and should not be committed.
+- The app currently reads `GOOGLE_API_KEY` in client code for Google Books search.
+- Supabase anon keys are intended for client apps, but your database still needs correct Row Level Security policies.
 
-Join our community of developers creating universal apps.
+### 3. Start the app
 
-- [Expo on GitHub](https://github.com/expo/expo): View our open source platform and contribute.
-- [Discord community](https://chat.expo.dev): Chat with Expo users and ask questions.
+```bash
+npx expo start
+```
+
+You can then open the app in:
+
+- iOS Simulator
+- Android Emulator
+- Expo Go
+- Web
+
+## Available Scripts
+
+```bash
+npm run start
+npm run ios
+npm run android
+npm run web
+npm run lint
+```
+
+## Backend Expectations
+
+This app expects a Supabase project with authentication enabled and app data stored in at least these tables:
+
+- `profiles`
+- `books`
+- `locations`
+- `transactions`
+
+From the current app code, those tables support flows such as:
+
+- user profile and contact info
+- book ownership and availability
+- pickup/meetup location plus availability window
+- borrow requests and active lending transactions
+
+If you plan to open-source the app, make sure your Supabase policies only expose the data each client should be able to read or mutate.
+
+## Project Structure
+
+```text
+app/                Expo Router screens
+components/         Shared UI components
+context/            Auth/session state
+lib/                Supabase client and shared types
+assets/             Images and fonts
+```
+
+## Main User Flows
+
+### Explore
+
+The Explore tab shows books shared by other users, supports local search, and lets signed-in users send borrow requests.
+
+### Add Book
+
+The Add Book tab searches Google Books and saves selected titles to the current user's shelf in Supabase.
+
+### Profile
+
+The Profile tab lets users:
+
+- edit profile details
+- set contact information
+- manage availability
+- view their own books
+- review incoming requests
+- track books they are borrowing
+
+## Development Notes
+
+- Guest mode uses mock book data and skips authenticated API calls.
+- Session state is stored with `expo-secure-store`.
+- Routing is handled with Expo Router under `app/`.
+
+## Status
+
+This repository contains the mobile app client. It does not currently include database migrations or full backend provisioning for Supabase.
