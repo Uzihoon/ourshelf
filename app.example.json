@@ -10,7 +10,7 @@
     "newArchEnabled": true,
     "ios": {
       "supportsTablet": false,
-      "bundleIdentifier": "com.uzihoon.ourshelf",
+      "bundleIdentifier": "com.example.ourshelf",
       "buildNumber": "5",
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false
@@ -53,7 +53,7 @@
     "extra": {
       "router": {},
       "eas": {
-        "projectId": "d7878212-2a09-4b38-8322-9fd33a351c06"
+        "projectId": "your-eas-project-id"
       }
     }
   }

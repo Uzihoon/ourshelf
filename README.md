@@ -43,7 +43,11 @@ Notes:
 - The app currently reads `GOOGLE_API_KEY` in client code for Google Books search.
 - Supabase anon keys are intended for client apps, but your database still needs correct Row Level Security policies.
 
-### 3. Start the app
+### 3. Add local Expo app config
+
+This repository excludes `app.json` from version control. A sanitized template is provided at `app.example.json` for local app metadata such as bundle identifiers and EAS project configuration.
+
+### 4. Start the app
 
 ```bash
 npx expo start
@@ -91,6 +95,7 @@ app/                Expo Router screens
 components/         Shared UI components
 context/            Auth/session state
 lib/                Supabase client and shared types
+supabase/           Pulled schema, policies, and local CLI config
 assets/             Images and fonts
 ```
 
@@ -123,4 +128,4 @@ The Profile tab lets users:
 
 ## Status
 
-This repository contains the mobile app client. It does not currently include database migrations or full backend provisioning for Supabase.
+This repository contains the mobile app client plus a pulled Supabase schema snapshot under `supabase/`. You will still need your own Supabase project, local environment variables, and app config to run it end-to-end.

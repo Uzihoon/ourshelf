@@ -247,16 +247,12 @@ export default function ProfileScreen() {
     ]);
   };
 
-  const handleApprove = async (transactionId: string, bookId: string) => {
+  const handleApprove = async (transactionId: string) => {
     const { error: txError } = await supabase.from('transactions').update({ status: 'active', start_date: new Date() }).eq('id', transactionId);
     if (txError) { Alert.alert('Error', txError.message); return; }
-    
-    const { error: bookError } = await supabase.from('books').update({ status: 'borrowed' }).eq('id', bookId);
-    if (bookError) Alert.alert('Error', bookError.message);
-    else {
-      Alert.alert('Success', 'Book lent!');
-      fetchData();
-    }
+
+    Alert.alert('Success', 'Book lent!');
+    fetchData();
   };
 
   const handleReject = async (transactionId: string) => {
@@ -279,7 +275,7 @@ export default function ProfileScreen() {
     ]);
   };
 
-  const handleReturnBook = async (transactionId: string, bookId: string) => {
+  const handleReturnBook = async (transactionId: string) => {
     Alert.alert(
       "Return Book",
       "Are you sure you have returned this book to the owner?",
@@ -288,21 +284,13 @@ export default function ProfileScreen() {
         {
           text: "Yes, Returned",
           onPress: async () => {
-             // 1. Close Transaction
+             // Update the transaction and let the DB trigger reopen the book.
             const { error: txError } = await supabase
               .from('transactions')
               .update({ status: 'returned', return_date: new Date() })
               .eq('id', transactionId);
             
             if (txError) return Alert.alert('Error', txError.message);
-
-            // 2. Make Book Available Again
-            const { error: bookError } = await supabase
-              .from('books')
-              .update({ status: BookStatus.AVAILABLE })
-              .eq('id', bookId);
-
-            if (bookError) return Alert.alert('Error', bookError.message);
 
             Alert.alert("Success", "Book returned! It's now available for others.");
             fetchData(); // Refresh UI
@@ -495,7 +483,7 @@ export default function ProfileScreen() {
                   {/* APPROVE BUTTON */}
                   <TouchableOpacity 
                     style={styles.approveBtn} 
-                    onPress={() => handleApprove(req.id, req.book_id)}
+                    onPress={() => handleApprove(req.id)}
                   >
                     <Text style={styles.btnText}>Approve</Text>
                   </TouchableOpacity>
@@ -567,7 +555,7 @@ export default function ProfileScreen() {
                         {/* 2. Return Button (Secondary - Gray) */}
                         <TouchableOpacity 
                           style={styles.returnBtn} 
-                          onPress={() => handleReturnBook(tx.id, tx.book_id)}
+                          onPress={() => handleReturnBook(tx.id)}
                         >
                           <Text style={styles.returnText}>Return</Text>
                         </TouchableOpacity>
