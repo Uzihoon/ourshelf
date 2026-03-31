@@ -33,7 +33,6 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   useEffect(() => {
     // 1. Initial Session Check
     const checkSession = async () => {
-      console.log('test')
       const { data } = await supabase.auth.getSession();
       if (data.session) {
         await validateAndSetSession(data.session);

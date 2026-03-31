@@ -651,8 +651,6 @@ export default function ProfileScreen() {
             <ScrollView contentContainerStyle={styles.form}>
               <Text style={styles.label}>Name</Text>
               <TextInput placeholderTextColor="#999" style={styles.input} value={editName} onChangeText={setEditName} />
-              <Text style={styles.label}>Contact Info (Phone / Kakao ID)</Text>
-              <TextInput placeholderTextColor="#999" style={styles.input} value={editContact} onChangeText={setEditContact} placeholder="e.g. 777 888 9999" />
 
               <Text style={styles.label}>Pickup Location</Text>
               <View style={styles.placesContainer}>

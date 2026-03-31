@@ -157,7 +157,7 @@ const SignUpForm = ({ onSwitch }: { onSwitch: () => void }) => {
   const [betaCode, setBetaCode] = useState('');
 
   // 🔒 UPDATED BETA CODE
-  const REQUIRED_CODE = "READ2025";
+  const REQUIRED_CODE = "BOOKBOOK2023";
 
   const handleSignUp = async () => {
     if (betaCode.trim().toUpperCase() !== REQUIRED_CODE) {
@@ -188,7 +188,6 @@ const SignUpForm = ({ onSwitch }: { onSwitch: () => void }) => {
           full_name: fullName,
           address: address,
           availability: availabilityStr,
-          // NOTE: Contact Info removed for privacy
         } 
       }
     });

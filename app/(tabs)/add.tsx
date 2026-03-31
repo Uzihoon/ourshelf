@@ -75,7 +75,7 @@ export default function AddBookScreen() {
     setLoading(true);
     try {
       // Searching specifically for books, max 10 results
-      const response = await fetch(`https://www.googleapis.com/books/v1/volumes?q=${encodeURIComponent(query)}&maxResults=10`);
+      const response = await fetch(`https://www.googleapis.com/books/v1/volumes?q=${encodeURIComponent(query)}&maxResults=10&key=${process.env.GOOGLE_API_KEY}`);
       const data = await response.json();
       setResults(data.items || []);
       setIsEmpty(!data.items || data.items.length === 0);
